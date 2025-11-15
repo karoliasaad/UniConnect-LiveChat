@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+    <div th:fragment="header" class="header">
+        <h1>🎓 UniConnect</h1>
+        <p>Join BrightFuture University's Communication Platform</p>
+
+        <!-- Display error messages -->
+        <div th:if="${error}" class="error">
+            <p th:text="${error}"></p>
+        </div>
+
+        <!-- Display success messages -->
+        <div th:if="${success}" class="success">
+            <p th:text="${success}"></p>
+        </div>
+    </div>
+</html>

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+    <head>
+        <title>Home - UniConnect</title>
+        <link rel="stylesheet" th:href="@{/css/styles.css}"/>
+    </head>
+    <body>
+        <div class="register-container wider">
+            <div>
+                <a href="/logout" class="menu-btn">Logout</a>
+            </div>
+            <header th:replace="fragments/header :: header"></header>
+            <main>
+
+                <div class="welcome">
+                    <h1>Welcome, <span th:text="${username}">User</span>!</h1>
+                    <p>Choose an option below to get started:</p>
+                </div>
+
+                <div class="nav-buttons">
+                    <a href="/chat" class="nav-btn chat-btn">
+                        💬 Chat Conversations
+                    </a>
+                    <a href="/camera" class="nav-btn">
+                        📹 Camera
+                    </a>
+                </div>
+            </main>
+            <footer th:replace="fragments/footer :: footer"></footer>
+        </div>
+    </body>
+</html>

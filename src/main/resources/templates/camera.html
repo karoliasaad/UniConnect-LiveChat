@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UniConnect - Camera & Video</title>
+    <link rel="stylesheet" th:href="@{/css/styles.css}"/>
+    <link rel="stylesheet" th:href="@{/css/camera.css}"/>
+    <!--    <script type="text/javascript" th:src="@{/js/camera.js}"></script>-->
+</head>
+<body>
+<div class="register-container wider">
+    <div>
+        <a href="/home" class="menu-btn">← Back</a>
+    </div>
+    <div class="header">
+        <h1>Camera & Video Recording</h1>
+        <p>Welcome, <span th:text="${username}">User</span>! Capture photos and record videos below.</p>
+    </div>
+
+    <div class="main-content">
+        <div class="permission-help">
+            <h4>📋 Before You Start:</h4>
+            <p>• Make sure your browser has camera permissions enabled</p>
+            <p>• For HTTPS sites: Camera access works automatically</p>
+            <p>• For HTTP sites: You may need to enable "insecure content" in browser settings</p>
+                <p>• Click "Start Camera" and allow access when prompted</p>
+        </div>
+
+          <div id="status" class="status info">
+              Click "Start Camera" to begin using camera features
+          </div>
+
+          <div class="troubleshooting" id="troubleshooting">
+              <h4>🔧 Troubleshooting Camera Issues:</h4>
+              <ul>
+                  <li>Check if camera is being used by another application</li>
+                  <li>Refresh the page and try again</li>
+                  <li>In Chrome: Go to Settings → Privacy → Site Settings → Camera</li>
+                  <li>Make sure this site has camera permissions</li>
+                  <li>Try using HTTPS instead of HTTP (https://localhost:8080)</li>
+                  <li>Restart your browser if issues persist</li>
+              </ul>
+          </div>
+
+          <div class="camera-section">
+              <div class="video-container">
+                  <video id="video" class="video-feed" autoplay muted playsinline style="display: none;"></video>
+                  <div id="videoPlaceholder" class="video-placeholder">
+                        📹<br>Click "Start Camera" to begin <br>
+                    </div>
+                    <div id="recordingIndicator" class="recording-indicator">
+                        🔴 Recording
+                    </div>
+                </div>
+
+                <div class="controls">
+                    <div class="control-group">
+                        <button id="startCameraBtn" class="btn">📹 Start Camera</button>
+                        <button id="stopCameraBtn" class="btn" disabled>⏹ Stop Camera</button>
+                    </div>
+
+                    <div class="control-group">
+                        <button id="takePhotoBtn" class="btn" disabled>📸 Take Photo</button>
+                        <button id="startRecordBtn" class="btn" disabled>🎥 Start Recording</button>
+                    </div>
+
+                    <div class="control-group">
+                        <button id="stopRecordBtn" class="btn" disabled>⏹ Stop Recording</button>
+                        <button id="downloadBtn" class="btn" disabled>💾 Download Last</button>
+                    </div>
+
+                    <div class="control-group">
+                        <!--   <button id="testCameraBtn" class="btn">🔍 Test Camera Access</button> -->
+                           <button id="showTroubleshootBtn" class="btn">❓ Help</button>
+                       </div>
+
+                       <div id="timer" class="timer">00:00</div>
+                   </div>
+               </div>
+
+               <canvas id="canvas" class="canvas-hidden"></canvas>
+
+               <div class="media-gallery">
+                   <h3>📁 Your Media Gallery</h3>
+                   <div id="gallery" class="gallery-grid">
+                       <!-- Captured media will appear here -->
+            </div>
+        </div>
+    </div>
+    <footer th:replace="fragments/footer :: footer"></footer>
+</div>
+<script>
+    let video = document.getElementById('video');
+    let canvas = document.getElementById('canvas');
+    let context = canvas.getContext('2d');
+    let videoPlaceholder = document.getElementById('videoPlaceholder');
+    let mediaRecorder;
+    let recordedChunks = [];
+    let stream;
+    let isRecording = false;
+    let recordingStartTime;
+    let timerInterval;
+
+    // UI elements
+    const startCameraBtn = document.getElementById('startCameraBtn');
+    const stopCameraBtn = document.getElementById('stopCameraBtn');
+    const takePhotoBtn = document.getElementById('takePhotoBtn');
+    const startRecordBtn = document.getElementById('startRecordBtn');
+    const stopRecordBtn = document.getElementById('stopRecordBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const testCameraBtn = document.getElementById('testCameraBtn');
+    const showTroubleshootBtn = document.getElementById('showTroubleshootBtn');
+    const status = document.getElementById('status');
+    const recordingIndicator = document.getElementById('recordingIndicator');
+    const timer = document.getElementById('timer');
+    const gallery = document.getElementById('gallery');
+    const troubleshooting = document.getElementById('troubleshooting');
+
+    let lastBlob = null;
+    let mediaCounter = 0;
+
+    // Check if camera is supported
+    function checkCameraSupport() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            updateStatus('❌ Camera API not supported in this browser. Try Chrome, Firefox, or Edge.', 'error');
+            return false;
+        }
+
+        if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
+            updateStatus('⚠️ Camera requires HTTPS or localhost. Current: ' + location.protocol, 'error');
+            return false;
+        }
+
+        return true;
+    }
+
+    /* Test camera access
+    testCameraBtn.addEventListener('click', async function () {
+        updateStatus('🔍 Testing camera access...', 'info');
+
+        if (!checkCameraSupport()) {
+            return;
+        }
+
+        try {
+            const testStream = await navigator.mediaDevices.getUserMedia({video: true, audio: false});
+            testStream.getTracks().forEach(track => track.stop());
+            updateStatus('✅ Camera access test successful! You can use the camera.', 'success');
+        } catch (error) {
+            updateStatus('❌ Camera test failed: ' + getErrorMessage(error), 'error');
+            troubleshooting.classList.add('show');
+        }
+    });*/
+
+    // Show/hide troubleshooting
+    showTroubleshootBtn.addEventListener('click', function () {
+        troubleshooting.classList.toggle('show');
+    });
+
+    // Start camera with detailed error handling
+    startCameraBtn.addEventListener('click', async function () {
+        updateStatus('🔄 Starting camera...', 'info');
+
+        if (!checkCameraSupport()) {
+            return;
+        }
+
+        try {
+            // Request camera with multiple fallback options
+            const constraints = {
+                video: {
+                    width: {ideal: 1280, max: 1920},
+                    height: {ideal: 720, max: 1080},
+                    facingMode: 'user'
+                },
+                audio: true
+            };
+
+            stream = await navigator.mediaDevices.getUserMedia(constraints);
+            video.srcObject = stream;
+
+            // Wait for video to load
+            video.onloadedmetadata = function () {
+                videoPlaceholder.style.display = 'none';
+                video.style.display = 'block';
+                updateStatus('✅ Camera started successfully!', 'success');
+
+                startCameraBtn.disabled = true;
+                stopCameraBtn.disabled = false;
+                takePhotoBtn.disabled = false;
+                startRecordBtn.disabled = false;
+            };
+
+            video.onerror = function () {
+                updateStatus('❌ Error loading video stream', 'error');
+                troubleshooting.classList.add('show');
+            };
+
+        } catch (error) {
+            updateStatus('❌ Camera access denied: ' + getErrorMessage(error), 'error');
+            troubleshooting.classList.add('show');
+            console.error('Camera error:', error);
+        }
+    });
+
+    // Stop camera
+    stopCameraBtn.addEventListener('click', function () {
+        if (stream) {
+            stream.getTracks().forEach(track => {
+                track.stop();
+                console.log('Stopped track:', track.kind);
+            });
+            video.srcObject = null;
+
+            if (isRecording) {
+                stopRecording();
+            }
+
+            videoPlaceholder.style.display = 'flex';
+            video.style.display = 'none';
+
+            updateStatus('📹 Camera stopped', 'info');
+            startCameraBtn.disabled = false;
+            stopCameraBtn.disabled = true;
+            takePhotoBtn.disabled = true;
+            startRecordBtn.disabled = true;
+            stopRecordBtn.disabled = true;
+        }
+    });
+
+    // Take photo
+    takePhotoBtn.addEventListener('click', function () {
+        if (!video.videoWidth || !video.videoHeight) {
+            updateStatus('❌ Video not ready. Please wait for camera to load.', 'error');
+            return;
+        }
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        context.drawImage(video, 0, 0);
+
+        canvas.toBlob(function (blob) {
+            if (blob) {
+                lastBlob = blob;
+                downloadBtn.disabled = false;
+                addToGallery(blob, 'photo');
+                updateStatus('📸 Photo captured successfully!', 'success');
+            } else {
+                updateStatus('❌ Failed to capture photo', 'error');
+            }
+        }, 'image/jpeg', 0.95);
+    });
+
+    // Start video recording
+    startRecordBtn.addEventListener('click', function () {
+        recordedChunks = [];
+
+        try {
+            // Try different MIME types for better compatibility
+            let options;
+            if (MediaRecorder.isTypeSupported('video/webm;codecs=vp9')) {
+                options = {mimeType: 'video/webm;codecs=vp9'};
+            } else if (MediaRecorder.isTypeSupported('video/webm;codecs=vp8')) {
+                options = {mimeType: 'video/webm;codecs=vp8'};
+            } else if (MediaRecorder.isTypeSupported('video/webm')) {
+                options = {mimeType: 'video/webm'};
+            } else {
+                options = {};
+            }
+
+            mediaRecorder = new MediaRecorder(stream, options);
+
+            mediaRecorder.ondataavailable = function (event) {
+                if (event.data && event.data.size > 0) {
+                    recordedChunks.push(event.data);
+                }
+            };
+
+            mediaRecorder.onstop = function () {
+                const blob = new Blob(recordedChunks, {type: 'video/webm'});
+                lastBlob = blob;
+                downloadBtn.disabled = false;
+                addToGallery(blob, 'video');
+                updateStatus('🎥 Video recording completed!', 'success');
+            };
+
+            mediaRecorder.onerror = function (event) {
+                updateStatus('❌ Recording error: ' + event.error, 'error');
+                stopRecording();
+            };
+
+            mediaRecorder.start(100); // Collect data every 100ms
+            isRecording = true;
+            recordingStartTime = Date.now();
+
+            // Update UI
+            startRecordBtn.disabled = true;
+            stopRecordBtn.disabled = false;
+            takePhotoBtn.disabled = true;
+            recordingIndicator.style.display = 'block';
+            timer.style.display = 'block';
+
+            // Start timer
+            timerInterval = setInterval(updateTimer, 1000);
+
+            updateStatus('🎥 Recording video...', 'info');
+
+        } catch (error) {
+            updateStatus('❌ Error starting recording: ' + error.message, 'error');
+            console.error('Recording error:', error);
+        }
+    });
+
+    // Stop video recording
+    stopRecordBtn.addEventListener('click', stopRecording);
+
+    function stopRecording() {
+        if (mediaRecorder && isRecording) {
+            mediaRecorder.stop();
+            isRecording = false;
+
+            // Update UI
+            startRecordBtn.disabled = false;
+            stopRecordBtn.disabled = true;
+            takePhotoBtn.disabled = false;
+            recordingIndicator.style.display = 'none';
+            timer.style.display = 'none';
+
+            // Stop timer
+            clearInterval(timerInterval);
+        }
+    }
+
+    // Download last captured media
+    downloadBtn.addEventListener('click', function () {
+        if (lastBlob) {
+            const url = URL.createObjectURL(lastBlob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `uniconnect-${Date.now()}.${lastBlob.type.includes('video') ? 'webm' : 'jpg'}`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            updateStatus('💾 File downloaded successfully!', 'success');
+        }
+    });
+
+    function updateTimer() {
+        if (isRecording) {
+            const elapsed = Math.floor((Date.now() - recordingStartTime) / 1000);
+            const minutes = Math.floor(elapsed / 60).toString().padStart(2, '0');
+            const seconds = (elapsed % 60).toString().padStart(2, '0');
+            timer.textContent = `${minutes}:${seconds}`;
+        }
+    }
+
+    function updateStatus(message, type) {
+        status.textContent = message;
+        status.className = `status ${type}`;
+        console.log('Status:', message);
+    }
+
+    function getErrorMessage(error) {
+        switch (error.name) {
+            case 'NotAllowedError':
+                return 'Permission denied. Please allow camera access and refresh the page.';
+            case 'NotFoundError':
+                return 'No camera found. Please check if your camera is connected.';
+            case 'NotReadableError':
+                return 'Camera is already in use by another application.';
+            case 'OverconstrainedError':
+                return 'Camera constraints not supported. Trying with basic settings.';
+            case 'SecurityError':
+                return 'Security error. Try using HTTPS or localhost.';
+            default:
+                return error.message || 'Unknown camera error occurred.';
+        }
+    }
+
+    function addToGallery(blob, type) {
+        const url = URL.createObjectURL(blob);
+        const mediaItem = document.createElement('div');
+        mediaItem.className = 'media-item';
+        mediaCounter++;
+
+        let mediaElement;
+        if (type === 'photo') {
+            mediaElement = document.createElement('img');
+            mediaElement.src = url;
+            mediaElement.alt = `Photo ${mediaCounter}`;
+        } else {
+            mediaElement = document.createElement('video');
+            mediaElement.src = url;
+            mediaElement.controls = true;
+            mediaElement.muted = true;
+        }
+
+        const controls = document.createElement('div');
+        controls.className = 'media-controls';
+
+        const downloadBtn = document.createElement('button');
+        downloadBtn.className = 'media-btn';
+        downloadBtn.textContent = '💾 Download';
+        downloadBtn.onclick = function () {
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `uniconnect-${type}-${Date.now()}.${type === 'photo' ? 'jpg' : 'webm'}`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        };
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.className = 'media-btn';
+        deleteBtn.textContent = '🗑 Delete';
+        deleteBtn.onclick = function () {
+            mediaItem.remove();
+            URL.revokeObjectURL(url);
+        };
+
+        controls.appendChild(downloadBtn);
+        controls.appendChild(deleteBtn);
+
+        mediaItem.appendChild(mediaElement);
+        mediaItem.appendChild(controls);
+
+        gallery.appendChild(mediaItem);
+    }
+
+    // Initialize on page load
+    window.addEventListener('load', function () {
+        updateStatus('📋 Ready to use camera. Click "Start Camera" or "Test Camera Access" to begin.', 'info');
+
+        // Check camera support immediately
+        if (!checkCameraSupport()) {
+            troubleshooting.classList.add('show');
+        }
+    });
+
+    // Cleanup on page unload
+    window.addEventListener('beforeunload', function () {
+        if (stream) {
+            stream.getTracks().forEach(track => track.stop());
+        }
+    });
+</script>
+</body>
+</html>
